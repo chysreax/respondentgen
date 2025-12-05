@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Synthetic Survey Data Generator (SEM Model)</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f4f9;
+            padding: 20px;
+            color: #333;
+        }
+        .container {
+            max-width: 100%;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            border-radius: 8px;
+        }
+        h2 {
+            margin-top: 0;
+            color: #2c3e50;
+        }
+        .controls {
+            margin-bottom: 20px;
+            padding: 15px;
+            background-color: #eef2f5;
+            border-radius: 6px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        input[type="number"] {
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            width: 150px;
+        }
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+        .btn-gen { background-color: #3498db; color: white; }
+        .btn-gen:hover { background-color: #2980b9; }
+        
+        .btn-down { background-color: #27ae60; color: white; display: none; }
+        .btn-down:hover { background-color: #219150; }
+
+        .table-wrapper {
+            overflow-x: auto;
+            margin-top: 20px;
+            border: 1px solid #ddd;
+        }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            font-size: 14px;
+            text-align: center;
+        }
+        /* Matching the user's image style */
+        th {
+            background-color: white;
+            color: #000;
+            border: 1px solid #000;
+            padding: 8px;
+            font-weight: bold;
+            text-transform: uppercase;
+            color: #0056b3; /* A slight blue tint for text similar to image */
+        }
+        td {
+            border: 1px solid #ccc;
+            padding: 6px;
+        }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>SEM Data Generator</h2>
+    <p>
+        <strong>Model:</strong> FC(x1), LC(x2), PT(x3) &rarr; IU(z) &rarr; AQ(y)<br>
+        <strong>Scale:</strong> 1-7 Likert <br>
+        <strong>Properties:</strong> Strongly connected, Normal Distribution, Linear.
+    </p>
+
+    <div class="controls">
+        <label for="respondents">Number of Respondents:</label>
+        <input type="number" id="respondents" value="100" min="10" max="5000">
+        <button class="btn-gen" onclick="generateData()">Generate Data</button>
+        <button class="btn-down" id="downloadBtn" onclick="downloadCSV()">Download CSV</button>
+    </div>
+
+    <div class="table-wrapper">
+        <table id="dataTable">
+            <thead>
+                </thead>
+            <tbody>
+                </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    // Configuration of variables and item counts based on user prompt
+    const structure = [
+        { prefix: 'FC', count: 7 }, // x1
+        { prefix: 'LC', count: 4 }, // x2
+        { prefix: 'PT', count: 6 }, // x3
+        { prefix: 'IU', count: 6 }, // z (Mediator)
+        { prefix: 'AQ', count: 5 }  // y (Dependent)
+    ];
+
+    let generatedDataCache = [];
+
+    // Helper: Box-Muller transform for Normal Distribution
+    function randomNormal(mean, stdDev) {
+        let u = 0, v = 0;
+        while(u === 0) u = Math.random(); 
+        while(v === 0) v = Math.random();
+        let num = Math.sqrt( -2.0 * Math.log( u ) ) * Math.cos( 2.0 * Math.PI * v );
+        return num * stdDev + mean;
+    }
+
+    // Helper: Clamp value to Likert 1-7 and round
+    function toLikert(val) {
+        let rounded = Math.round(val);
+        if (rounded < 1) return 1;
+        if (rounded > 7) return 7;
+        return rounded;
+    }
+
+    function generateData() {
+        const n = parseInt(document.getElementById('respondents').value);
+        const tableHead = document.querySelector('#dataTable thead');
+        const tableBody = document.querySelector('#dataTable tbody');
+        const downloadBtn = document.getElementById('downloadBtn');
+
+        // 1. Setup Headers
+        let headerHTML = '<tr>';
+        let allHeaders = [];
+        structure.forEach(group => {
+            for(let i=1; i<=group.count; i++) {
+                let colName = group.prefix + i;
+                allHeaders.push(colName);
+                headerHTML += `<th>${colName}</th>`;
+            }
+        });
+        headerHTML += '</tr>';
+        tableHead.innerHTML = headerHTML;
+
+        // 2. Generate Data Rows
+        let rowsHTML = '';
+        generatedDataCache = [allHeaders]; // Reset cache with headers
+
+        for(let i=0; i<n; i++) {
+            let rowData = [];
+
+            // --- STEP A: GENERATE LATENT VARIABLES (The "Truth") ---
+            // We use mean 4.5 (slightly positive) and stdDev 1.2 to fill the 1-7 scale naturally
+            // We create correlations here.
+            
+            // Independent Variables (X)
+            // Adding a shared 'global factor' ensures they aren't perfectly orthogonal, 
+            // preventing singular matrix errors in some strict tests, but keeping them distinct.
+            let globalFactor = randomNormal(0, 0.5); 
+            
+            let FC_latent = randomNormal(4.2, 1.0) + globalFactor;
+            let LC_latent = randomNormal(4.2, 1.0) + globalFactor;
+            let PT_latent = randomNormal(4.2, 1.0) + globalFactor;
+
+            // Mediator (Z): IU depends on FC, LC, PT
+            // IU = b1*FC + b2*LC + b3*PT + error
+            let IU_latent = (0.3 * FC_latent) + (0.3 * LC_latent) + (0.3 * PT_latent) + randomNormal(0.5, 0.5);
+
+            // Dependent (Y): AQ depends strongly on IU
+            // AQ = bz*IU + error
+            let AQ_latent = (0.8 * IU_latent) + randomNormal(0.5, 0.5);
+
+            // --- STEP B: GENERATE OBSERVED ITEMS (The "Survey Answers") ---
+            
+            // Helper to generate items for a group based on its latent score
+            const pushItems = (latentScore, count) => {
+                for(let k=0; k<count; k++) {
+                    // Item = Latent + Measurement Error
+                    // Small measurement error ensures high Cronbach's Alpha
+                    let rawItem = latentScore + randomNormal(0, 0.6); 
+                    let finalVal = toLikert(rawItem);
+                    rowData.push(finalVal);
+                }
+            };
+
+            pushItems(FC_latent, 7); // FC1-FC7
+            pushItems(LC_latent, 4); // LC1-LC4
+            pushItems(PT_latent, 6); // PT1-PT6
+            pushItems(IU_latent, 6); // IU1-IU6
+            pushItems(AQ_latent, 5); // AQ1-AQ5
+
+            // Store for CSV
+            generatedDataCache.push(rowData);
+
+            // Add to Table HTML (limit display to first 100 rows to prevent browser freeze if N is huge)
+            if(i < 100) {
+                rowsHTML += '<tr><td>' + rowData.join('</td><td>') + '</td></tr>';
+            }
+        }
+
+        if(n > 100) {
+            rowsHTML += `<tr><td colspan="${allHeaders.length}" style="background:#eee; color:#666;">... ${n-100} more rows hidden (available in download) ...</td></tr>`;
+        }
+
+        tableBody.innerHTML = rowsHTML;
+        downloadBtn.style.display = 'inline-block';
+    }
+
+    function downloadCSV() {
+        let csvContent = "data:text/csv;charset=utf-8," 
+            + generatedDataCache.map(e => e.join(",")).join("\n");
+        
+        var encodedUri = encodeURI(csvContent);
+        var link = document.createElement("a");
+        link.setAttribute("href", encodedUri);
+        link.setAttribute("download", "survey_data_sem.csv");
+        document.body.appendChild(link);
+        link.click(); 
+        document.body.removeChild(link);
+    }
+</script>
+
+</body>
+</html>
